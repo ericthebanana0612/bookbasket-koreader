@@ -7,11 +7,17 @@ BookBasket is a native KOReader Lua plugin paired with a standalone Go backend. 
 
 ## Public beta — v0.7.0-beta.3
 
-**Target:** Kindle Paperwhite 10th generation (ARMv7, Linux) running KOReader, with ZenOS optional. The beta.3 archive has been installed and tested on that device with KOReader 2026.07.1 and ZenOS 4.4.2. Fresh settings, the branded interface, first-time certificate inspection and cancellation, explicit key approval, repeat IRC registration and Title - Author filename cleanup passed. Stock KOReader and other Kindle models still need independent runtime testing. Kobo, PocketBook, Android and desktop are not supported by this release.
+**Target:** Kindle Paperwhite 10th generation (ARMv7, Linux) running KOReader (runtime tested with ZenOS). The beta.3 archive has been installed and tested on that device with KOReader 2026.07.1 and ZenOS 4.4.2. Fresh settings, the branded interface, first-time certificate inspection and cancellation, explicit key approval, repeat IRC registration and Title - Author filename cleanup passed. Stock KOReader and other Kindle models still need independent runtime testing. Kobo, PocketBook, Android and desktop are not supported by this release.
 
 The plugin is independent of the original terminal BookBasket application. Original project: [BookBasket](https://github.com/ericthebanana0612/bookbasket).
 
 ## Installation
+
+> **Kindle ARMv7 beta only.** This package includes a compiled Linux ARMv7 backend. It has been runtime tested on the Kindle Paperwhite 10th generation with KOReader 2026.07.1 and ZenOS 4.4.2. Do not install it on Kobo, PocketBook, Android, desktop, or other unvalidated architectures. The stock KOReader and Storefront installation paths still need independent runtime testing.
+
+Download the [compiled beta release](https://github.com/ericthebanana0612/bookbasket-koreader/releases/tag/v0.7.0-beta.3). Use the attached `bookbasket.koplugin.zip`, not GitHub's generated Source code archives, which do not contain the compiled backend.
+
+### Manual installation
 
 1. Download `bookbasket.koplugin.zip` from the GitHub Releases page.
 2. Extract the archive. It contains a folder named `bookbasket.koplugin`.
@@ -20,6 +26,14 @@ The plugin is independent of the original terminal BookBasket application. Origi
 5. Open BookBasket from Tools.
 
 The final path must be `koreader/plugins/bookbasket.koplugin/main.lua`, not another nested ZIP folder. The included binary is built for ARMv7 Kindle Linux. If it cannot execute, confirm you installed the correct package; do not download or execute unofficial replacement binaries.
+
+### Installing through Storefront (beta)
+
+BookBasket is intended to be discoverable through the GitHub `koreader-plugin` topic. Storefront availability and installation still need on-device validation. On the supported Kindle, back up your existing BookBasket plugin, settings and reading data before updating.
+
+- Refresh the Plugins catalog and search for BookBasket. Verify the repository owner is `ericthebanana0612`.
+- Open Versions, enable the pre-release filter if required, and select `v0.7.0-beta.3`. Use the compiled release ZIP; do not install from a branch or a source archive.
+- If Storefront cannot select this release asset, use manual installation instead. Restart KOReader and verify that About reports UI and backend `0.7.0-beta.3`.
 
 ### First connection
 

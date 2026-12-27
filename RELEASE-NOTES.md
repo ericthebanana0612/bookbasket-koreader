@@ -13,6 +13,10 @@ First community beta candidate: a standalone Kindle ARMv7 KOReader plugin, separ
 
 ## Installation
 
+**Kindle ARMv7 only.** Runtime tested on the Kindle Paperwhite 10th generation with KOReader 2026.07.1 and ZenOS 4.4.2. Other platforms and stock KOReader are not validated.
+
+**Storefront beta:** If BookBasket is discoverable, select this exact pre-release from Versions. Do not install from a source branch; the compiled backend is only in the attached release archive. Storefront installation has not yet been verified. Manual installation below remains the fallback.
+
 Download `bookbasket.koplugin.zip` and `SHA256SUMS`. Extract the ZIP and copy the `bookbasket.koplugin` folder into `koreader/plugins/` on a compatible Kindle. Restart KOReader and open BookBasket from Tools. See the README for detailed installation, connection setup and removal instructions.
 
 No Termux, SSH or compiler is required by the installed plugin. No books, personal settings, cached catalogue data or credentials are included.
