@@ -1,0 +1,13 @@
+/dist/
+/build/
+*.epub
+*.mobi
+*.azw*
+*.pdf
+*.log
+/settings.json
+/basket.json
+/history.json
+/irc-route-*
+
+/irc-key-observation.json
