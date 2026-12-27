@@ -6,7 +6,7 @@ First community beta candidate: a standalone Kindle ARMv7 KOReader plugin, separ
 
 - Native e-ink interface, with an optional ZenOS navigation shortcut
 - IRC catalogue discovery, provider selection and cached results
-- Multiple selection, basket and authorised EPUB transfer workflows
+- Multiple selection, basket and EPUB transfer workflows
 - Download history and opening locally stored EPUBs in KOReader
 - Title - Author filename previews, collision-safe cleanup, confirmation for deletion and library moves
 - Strict TLS by default, explicit first-use server-key inspection/approval, exact-key checks on subsequent pinned connections, and connection diagnostics
@@ -34,7 +34,7 @@ No Termux, SSH or compiler is required by the installed plugin. No books, person
 - Beta quality. Stock KOReader without ZenOS, other Kindle models, USB installation from a different computer, Kobo, PocketBook and Android have not been validated for this package.
 - The legacy IRC server certificate may not pass strict TLS checks. Prefer an independently confirmed public-key fingerprint. First-use key approval is optional and carries an interception risk; comparison with an observed key does not independently establish server identity. Unexpected key changes are rejected.
 - IRC availability, catalogue providers and DCC transfers depend on third-party services. The live connection and cleanup flow has been verified in this candidate; prior development versions also exercised live catalogue and download workflows.
-- Use only content you are authorised to access. Keep backups of your reading data.
+- BookBasket does not host books or verify the copyright status of content available through third-party services. Users are responsible for ensuring they have permission to access and download content. Keep backups of your reading data.
 
 ## Licence
 

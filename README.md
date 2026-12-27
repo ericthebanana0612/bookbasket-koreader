@@ -1,9 +1,11 @@
 <p align="center"><img src="bookbasket.koplugin/bookbasket.svg" alt="BookBasket" width="74"></p>
 <h1 align="center">BookBasket for KOReader</h1>
 
-Discover, collect and organise authorised eBooks directly on your e-reader.
+Discover, collect and organise eBooks directly on your e-reader.
 
-BookBasket is a native KOReader Lua plugin paired with a standalone Go backend. It provides IRC catalogue search, provider filtering, a reading basket, authorised EPUB transfers, download history and local library management. No phone, SSH, Termux, compiler or separate server is required for ordinary use.
+BookBasket is a native KOReader plugin with a standalone Go backend. Search IRC catalogues, filter providers, manage your reading basket, download EPUBs and organise your local library — all without leaving KOReader.
+
+No phone, SSH, Termux, compiler or separate server is required for everyday use.
 
 ## Public beta — v0.7.0-beta.3
 
@@ -45,11 +47,11 @@ Open **BookBasket → Connection & diagnostics → Connection setup → Test con
 - Select Test connection. All subsequent pinned connections require the exact public key and a currently valid certificate; the observed IPv4 endpoint is a routing hint only.
 - If a previously approved key changes, stop and verify the new fingerprint independently before using manual certificate trust. First-time inspection cannot replace an existing pin. Pinned mode reports that CA/hostname identity was not independently verified.
 
-Use Search books for catalogue discovery only after connection succeeds. Obtain and transfer only material you have permission to access. BookBasket includes no books, catalogue database, accounts or credentials.
+Use Search books for catalogue discovery only after connection succeeds. BookBasket includes no books, catalogue database, accounts or credentials.
 
 ### Manage books
 
-- Add a selection of results to My basket; authorised transfers can be processed sequentially.
+- Add a selection of results to My basket; EPUB transfers can be processed sequentially.
 - In Downloaded books, open, rename, move or permanently delete a book with explicit confirmation.
 - Clean filenames previews `Title - Author.epub` names, using BookBasket history or embedded EPUB metadata. Unknown names are not blindly reversed.
 - Library management operates in the configured BookBasket download folder. The default is `documents/BookBasket`; a move destination can be selected. Batch cleanup may skip books with existing reading metadata, while individual moves use KOReader's metadata handling.
@@ -62,6 +64,10 @@ The plugin registers the **Open BookBasket** action. In Zen Settings → Interfa
 ## Updating / removing
 
 Close BookBasket and stop any operations before updating. With KOReader closed, back up the existing plugin folder and replace it with the new `bookbasket.koplugin` folder. Settings, basket and history are kept separately under `koreader/settings/bookbasket/`; do not replace or share that folder. Downloaded books are stored separately. To uninstall, remove the plugin folder and restart KOReader; removing the plugin does not remove books or settings. Remove an optional custom navbar shortcut separately.
+
+## Copyright and content
+
+BookBasket does not host books or verify the copyright status of content available through third-party services. Users are responsible for ensuring they have permission to access and download content.
 
 ## Troubleshooting and feedback
 
