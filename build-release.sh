@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 root="$PWD"
-version=0.7.0-beta.3
+version=0.7.0-beta.4
 mkdir -p "$root/dist"
 work="$(mktemp -d "$root/dist/.stage.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -10,7 +10,7 @@ pkg="$work/bookbasket.koplugin"
 mkdir -p "$pkg/bin" "$pkg/THIRD-PARTY-LICENSES"
 echo "=== Testing clean plugin source ==="
 go test -mod=readonly ./...
-echo "=== Building ARMv7 Kindle binary ==="
+echo "=== Building Linux ARMv7 binary ==="
 export CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7
 go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$pkg/bin/bookbasket" ./cmd/koreader
 chmod 755 "$pkg/bin/bookbasket"

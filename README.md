@@ -1,4 +1,4 @@
-<p align="center"><img src="bookbasket.koplugin/bookbasket.svg" alt="BookBasket" width="74"></p>
+<p align="center"><img src="bookbasket.svg" alt="BookBasket" width="74"></p>
 <h1 align="center">BookBasket for KOReader</h1>
 
 Discover, collect and organise eBooks directly on your e-reader.
@@ -7,35 +7,33 @@ BookBasket is a native KOReader plugin with a standalone Go backend. Search IRC 
 
 No phone, SSH, Termux, compiler or separate server is required for everyday use.
 
-## Public beta — v0.7.0-beta.3
+## Public beta — v0.7.0-beta.4
 
-**Target:** Kindle Paperwhite 10th generation (ARMv7, Linux) running KOReader (runtime tested with ZenOS). The beta.3 archive has been installed and tested on that device with KOReader 2026.07.1 and ZenOS 4.4.2. Fresh settings, the branded interface, first-time certificate inspection and cancellation, explicit key approval, repeat IRC registration and Title - Author filename cleanup passed. Stock KOReader and other Kindle models still need independent runtime testing. Kobo, PocketBook, Android and desktop are not supported by this release.
+**Target:** Linux ARMv7 Kindle and experimental ARMv7 Kobo. Beta.4 was tested on a Kindle Paperwhite 10th generation running KOReader 2026.07.1 with ZenOS 4.4.2. Beta.3 also received a successful community Kobo report; beta.4 on Kobo remains unverified. Other architectures and devices are not supported by this package.
 
 The plugin is independent of the original terminal BookBasket application. Original project: [BookBasket](https://github.com/ericthebanana0612/bookbasket).
 
 ## Installation
 
-> **Kindle ARMv7 beta only.** This package includes a compiled Linux ARMv7 backend. It has been runtime tested on the Kindle Paperwhite 10th generation with KOReader 2026.07.1 and ZenOS 4.4.2. Do not install it on Kobo, PocketBook, Android, desktop, or other unvalidated architectures. The stock KOReader and Storefront installation paths still need independent runtime testing.
+Download the [compiled beta.4 release](https://github.com/ericthebanana0612/bookbasket-koreader/releases/tag/v0.7.0-beta.4). Use the attached `bookbasket.koplugin.zip`, not GitHub's source archives.
 
-Download the [compiled beta release](https://github.com/ericthebanana0612/bookbasket-koreader/releases/tag/v0.7.0-beta.3). Use the attached `bookbasket.koplugin.zip`, not GitHub's generated Source code archives, which do not contain the compiled backend.
+### Storefront
+
+1. Back up the existing plugin and settings.
+2. Search for BookBasket in Storefront; verify the owner is `ericthebanana0612`.
+3. Open Versions, enable **Allow pre-release updates**, and choose `v0.7.0-beta.4`. Do not install from a branch.
+4. Restart KOReader and check that About shows UI and backend `0.7.0-beta.4`.
+
+Beta.3 installation through Storefront was verified on Kindle. Beta.4's Storefront upgrade is still to be tested. If the version does not appear yet, allow the catalogue to refresh or use manual installation.
 
 ### Manual installation
 
-1. Download `bookbasket.koplugin.zip` from the GitHub Releases page.
-2. Extract the archive. It contains a folder named `bookbasket.koplugin`.
-3. Connect your KOReader-equipped Kindle by USB and copy that folder into `koreader/plugins/` on the user-visible storage (normally `/mnt/us/koreader/plugins/`).
-4. Restart KOReader. If necessary, enable BookBasket under Tools → More tools → Plugin management, then restart again.
-5. Open BookBasket from Tools.
+1. Download and extract the attached compiled ZIP.
+2. With KOReader closed, back up and copy `bookbasket.koplugin` into the KOReader plugins directory (normally `/mnt/us/koreader/plugins/` on Kindle or `/mnt/onboard/.adds/koreader/plugins/` on Kobo).
+3. Restart KOReader. Enable BookBasket in Plugin management if necessary and restart again.
+4. Open BookBasket from Tools and check the version.
 
-The final path must be `koreader/plugins/bookbasket.koplugin/main.lua`, not another nested ZIP folder. The included binary is built for ARMv7 Kindle Linux. If it cannot execute, confirm you installed the correct package; do not download or execute unofficial replacement binaries.
-
-### Installing through Storefront (beta)
-
-BookBasket is intended to be discoverable through the GitHub `koreader-plugin` topic. Storefront availability and installation still need on-device validation. On the supported Kindle, back up your existing BookBasket plugin, settings and reading data before updating.
-
-- Refresh the Plugins catalog and search for BookBasket. Verify the repository owner is `ericthebanana0612`.
-- Open Versions, enable the pre-release filter if required, and select `v0.7.0-beta.3`. Use the compiled release ZIP; do not install from a branch or a source archive.
-- If Storefront cannot select this release asset, use manual installation instead. Restart KOReader and verify that About reports UI and backend `0.7.0-beta.3`.
+The final path must end in `koreader/plugins/bookbasket.koplugin/main.lua`. The bundled executable is Linux ARMv7. Kobo is experimental; do not attempt to use the archive on other architectures.
 
 ### First connection
 
@@ -54,7 +52,7 @@ Use Search books for catalogue discovery only after connection succeeds. BookBas
 - Add a selection of results to My basket; EPUB transfers can be processed sequentially.
 - In Downloaded books, open, rename, move or permanently delete a book with explicit confirmation.
 - Clean filenames previews `Title - Author.epub` names, using BookBasket history or embedded EPUB metadata. Unknown names are not blindly reversed.
-- Library management operates in the configured BookBasket download folder. The default is `documents/BookBasket`; a move destination can be selected. Batch cleanup may skip books with existing reading metadata, while individual moves use KOReader's metadata handling.
+- Library management operates in the configured BookBasket download folder. The default on Kindle is `/mnt/us/documents/BookBasket`; on Kobo it is `/mnt/onboard/BookBasket`. Download and move destinations support a native folder chooser. Changing download folders does not move existing books. Batch cleanup may skip books with existing reading metadata, while individual moves use KOReader's metadata handling.
 - Always keep backups of important books and reading data.
 
 ### Optional ZenOS shortcut
@@ -71,7 +69,7 @@ BookBasket does not host books or verify the copyright status of content availab
 
 ## Troubleshooting and feedback
 
-- Confirm Kindle Wi-Fi, the correct ARMv7 package, and correct plugin folder path.
+- Confirm device Wi-Fi, the correct ARMv7 package, and correct plugin folder path.
 - Use Connection & diagnostics for backend and IRC checks. Network services can be unavailable or rate-limited.
 - Use GitHub Issues to report bugs. Include device model, KOReader version, BookBasket version, operation, and a redacted error excerpt. Do not submit books, full history, personal settings, credentials, IP addresses, or unredacted logs.
 - This is an independent community project, not affiliated with KOReader, ZenOS or the network operator.
@@ -89,3 +87,9 @@ The script runs regression tests, builds a Linux ARMv7 executable, collects thir
 ## Licence and credits
 
 MIT. Includes reused code from Evan Buss's OpenBooks and the original BookBasket project; see LICENSE and the third-party notices packaged with each release. The Go standard library and compiled dependencies retain their own licences.
+
+### Beta.4 compatibility notes
+
+BookBasket requests connectivity through KOReader before network operations, including key inspection and approval. If Wi-Fi has gone idle, the next operation can request a connection again. It does not override KOReader's global Wi-Fi or sleep preferences or force the radio to stay on. Continuous idle Wi-Fi hold is not yet implemented.
+
+On Kobo, beta.4 uses the device's user-storage root and standard KOReader settings directory. If beta.3 created state under its old Kindle-only path, beta.4 copies recognised JSON state once when the new settings directory is absent, leaving the old files intact. A legacy Kindle download path is replaced in memory with the Kobo default; books are not copied or moved, and history paths are retained. Back up both folders before updating. Separate test files should be used until device compatibility is verified.

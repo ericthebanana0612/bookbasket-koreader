@@ -32,40 +32,6 @@ type LibraryMoveRequest struct {
 	SHA256    string `json:"sha256,omitempty"`
 }
 
-// Existing directories only; no traversal through symlinks or KOReader's app
-// tree. The device's configured HOME may be the root of /mnt/us.
-func existingLibraryDirectory(dir string) (string, error) {
-	if !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("choose an absolute folder path")
-	}
-	dir = filepath.Clean(dir)
-	root := "/mnt/us"
-	if dir != root && !strings.HasPrefix(dir, root+"/") {
-		return "", fmt.Errorf("choose a folder on Kindle user storage")
-	}
-	if dir == root+"/koreader" || strings.HasPrefix(dir, root+"/koreader/") {
-		return "", fmt.Errorf("cannot move books into KOReader's installation")
-	}
-	rel, err := filepath.Rel(root, dir)
-	if err != nil {
-		return "", err
-	}
-	current := root
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		if part == "." {
-			continue
-		}
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if err != nil {
-			return "", err
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("folder contains a non-directory or symlink")
-		}
-	}
-	return dir, nil
-}
 func safeLibraryName(name string) bool {
 	return name != "" && name != "." && name != ".." && filepath.Base(name) == name &&
 		!strings.ContainsAny(name, "/\\\x00\r\n") && supportedBookName(name)

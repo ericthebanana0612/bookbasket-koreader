@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	version         = "0.7.0-beta.3"
+	version         = "0.7.0-beta.4"
 	protocolVersion = 1
 )
 
@@ -49,14 +49,6 @@ func respond(command string, data any, err error) {
 	}
 }
 
-func dataDirectory() string {
-	if dir := os.Getenv("BOOKBASKET_DATA_DIR"); dir != "" {
-		return dir
-	}
-
-	return "/mnt/us/koreader/settings/bookbasket"
-}
-
 func checkStorage(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -85,6 +77,12 @@ func main() {
 	}
 
 	command := os.Args[1]
+	if command != "version" && command != "storage-info" {
+		if err := migrateDeviceState(); err != nil {
+			respond(command, nil, fmt.Errorf("could not copy legacy Kobo state: %w", err))
+			return
+		}
+	}
 
 	switch command {
 
@@ -98,6 +96,8 @@ func main() {
 			"platform":     runtime.GOOS,
 		}, nil)
 
+	case "storage-info":
+		respond(command, storageInfo(), nil)
 	case "health":
 		dir := dataDirectory()
 
@@ -106,6 +106,11 @@ func main() {
 			return
 		}
 
+		s, err := loadSettings()
+		if err != nil {
+			respond(command, nil, err)
+			return
+		}
 		var mem runtime.MemStats
 		runtime.ReadMemStats(&mem)
 
@@ -113,7 +118,7 @@ func main() {
 			"backend_ready":      true,
 			"storage_writable":   true,
 			"data_directory":     dir,
-			"download_directory": "/mnt/us/documents/BookBasket",
+			"download_directory": s.DownloadDirectory,
 			"settings_file":      filepath.Join(dir, "settings.json"),
 			"cpu_count":          runtime.NumCPU(),
 			"heap_alloc_bytes":   mem.Alloc,

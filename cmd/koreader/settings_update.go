@@ -12,6 +12,7 @@ func updateSettings(input io.Reader) (Settings, error) {
 		return current, err
 	}
 
+	previousDirectory := current.DownloadDirectory
 	decoder := json.NewDecoder(
 		io.LimitReader(input, 16384),
 	)
@@ -36,6 +37,13 @@ func updateSettings(input io.Reader) (Settings, error) {
 		return current, err
 	}
 
+	if current.DownloadDirectory != previousDirectory {
+		dir, err := safeDownloadsDirectory(current.DownloadDirectory)
+		if err != nil {
+			return current, err
+		}
+		current.DownloadDirectory = dir
+	}
 	if err := saveSettings(current); err != nil {
 		return current, err
 	}

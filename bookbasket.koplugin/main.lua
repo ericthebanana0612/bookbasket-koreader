@@ -11,10 +11,15 @@ local source = debug.getinfo(1, "S").source
 local Backend = dofile(source:match("^@(.*/)") .. "backend.lua")
 
 local BookBasket = WidgetContainer:extend{name="bookbasket", is_doc_only=false}
-local UI_VERSION = "0.7.0-beta.3"
+local UI_VERSION = "0.7.0-beta.4"
 local PAGE_SIZE = 6
 
 local function row(text, callback)
+    if text=="Back" or text=="Back to basket" then
+        -- Run after ButtonDialog finishes dispatching the tap. Bind the close
+        -- action explicitly for KOReader versions that use the close ID.
+        return {{text=text, id="close", callback=function() UIManager:nextTick(callback) end}}
+    end
     return {{text=text, callback=callback}}
 end
 
@@ -54,8 +59,12 @@ function BookBasket:present(widget)
 end
 
 function BookBasket:dismiss(widget)
-    if widget and UIManager:isWidgetShown(widget) then
-        UIManager:close(widget)
+    if not widget then return end
+    -- Closing an explicit panel must not depend on visibility bookkeeping.
+    -- UIManager owns the actual widget stack; remove our reference as well.
+    UIManager:close(widget)
+    for i=#(self.panels or {}),1,-1 do
+        if self.panels[i]==widget then table.remove(self.panels,i) end
     end
 end
 
@@ -65,6 +74,7 @@ function BookBasket:closeAll()
     end
     self.panels = {}
     self.homeDialog = nil
+    self.networkPending = nil -- invalidate delayed network callbacks
 end
 
 function BookBasket:message(text)
@@ -179,6 +189,16 @@ function BookBasket:showHome()
     self.homeDialog=dialog
 end
 
+function BookBasket:onSuspend()
+    self.networkPending=nil
+end
+
+function BookBasket:onCloseWidget()
+    self.networkPending=nil
+    if self.activeJob then self.activeJob:cancel() end
+    self:closeAll()
+end
+
 function BookBasket:showVersion()
     local d,e=Backend.run("version")
     if not d then self:message(e); return end
@@ -269,7 +289,7 @@ function BookBasket:inspectFirstKey(settings, setup)
                                 self:showConnectionSetup()
                                 self:message("Key remembered. Identity is not independently verified. Select Test connection.")
                             end,function(err)
-                                self:message(err or "Key was not approved")
+                                self:connectionFailure(err or "Key was not approved")
                             end)
                         end)
                     end,
@@ -277,7 +297,7 @@ function BookBasket:inspectFirstKey(settings, setup)
             end),
             row("Cancel",function() self:dismiss(dialog) end),
         },true)
-    end,function(err) self:message(err or "Certificate inspection failed") end)
+    end,function(err) self:connectionFailure(err or "Certificate inspection failed") end)
 end
 
 function BookBasket:showConnectionSetup()
@@ -299,6 +319,65 @@ function BookBasket:showConnectionSetup()
     buttons[#buttons+1]=row("Configure certificate trust",function() self:trustOptions(settings,refresh) end)
     buttons[#buttons+1]=row("Back",function() self:dismiss(dialog) end)
     dialog=self:dialog(text,buttons,true)
+end
+
+-- Use KOReader's native directory browser. A typed path remains available
+-- on older builds where the chooser API is unavailable.
+function BookBasket:browseFolder(current, action)
+    local info,e=Backend.run("storage-info")
+    if not info then self:message(e); return end
+    local path=current
+    if type(path)~="string" or lfs.attributes(path,"mode")~="directory" then
+        path=info.root
+    end
+    local ok,chooser=pcall(function()
+        local PathChooser=require("ui/widget/pathchooser")
+        return PathChooser:new{
+            select_directory=true, select_file=false, show_files=false,
+            path=path,
+            onConfirm=function(selected)
+                if type(selected)~="string" or selected=="" then return end
+                UIManager:nextTick(function()
+                    local done,err=action(selected)
+                    if not done then self:message(err or "Folder not accepted")
+                    elseif type(done)=="function" then done() end
+                end)
+            end,
+        }
+    end)
+    if ok and chooser then
+        self:present(chooser)
+    else
+        self:input("Book folder (absolute path)",path,action)
+    end
+end
+
+function BookBasket:chooseDownloadDirectory(settings, on_updated)
+    local info,e=Backend.run("storage-info")
+    if not info then self:message(e);return end
+    local dialog
+    local function save(path)
+        local d,err=Backend.run("settings-update",{download_directory=path})
+        if not d then return nil,err end
+        return function()
+            self:dismiss(dialog)
+            on_updated()
+            self:message("Download folder saved. Existing books have not been moved.")
+        end
+    end
+    local function use(path)
+        local done,err=save(path)
+        if not done then self:message(err);return end
+        done()
+    end
+    local buttons={
+        row("Browse folders",function() self:browseFolder(settings.download_directory,save) end),
+        row("Use default BookBasket folder",function() use(info.default_download_directory) end),
+        row("Enter folder path",function() self:input("Download folder (absolute path)",settings.download_directory,save) end),
+        row("Back",function() self:dismiss(dialog) end),
+    }
+    dialog=self:dialog("Download folder\n\n"..settings.download_directory..
+        "\n\nChanging this folder affects future downloads; existing books stay where they are.",buttons,true)
 end
 
 function BookBasket:showSettings()
@@ -325,7 +404,7 @@ function BookBasket:showSettings()
         row("Nickname: "..s.nickname,function() edit("Nickname","nickname") end),
         row("Search bot: "..s.irc_search_bot,function() edit("Search bot","irc_search_bot") end),
         row("IRC TLS: "..trustLabel(s.irc_tls_mode),function() self:trustOptions(s,refresh) end),
-        row("Download directory",function() edit("Download directory","download_directory") end),
+        row("Download directory",function() self:chooseDownloadDirectory(s,refresh) end),
         row("EPUB only: "..(s.epub_only and "On" or "Off"),function()
             local updated,err=Backend.run("settings-update",{epub_only=not s.epub_only})
             if not updated then self:message(err); return end
@@ -337,7 +416,78 @@ function BookBasket:showSettings()
     })
 end
 
+local networkCommands={
+    search=true, download=true, ["irc-check"]=true, ["irc-key-probe"]=true,
+    ["irc-key-approve"]=true, ["providers-refresh"]=true,
+}
+
+local function connectionSummary(err)
+    local raw=tostring(err or "Unknown error")
+    local lower=raw:lower()
+    if lower:find("network is unreachable",1,true) or lower:find("no route to host",1,true) then
+        return "No network route. Connect to Wi-Fi, then retry."
+    elseif lower:find("certificate",1,true) or lower:find("x509",1,true) or lower:find("public key",1,true) then
+        return "Server certificate or approved key could not be verified. Check Connection setup. Do not approve an unfamiliar key without checking it."
+    elseif lower:find("timed out",1,true) or lower:find("timeout",1,true) or lower:find("irc endpoints",1,true) then
+        return "The server could not be reached. Check Wi-Fi and try again."
+    end
+    if #raw>280 then return raw:sub(1,280).."..." end
+    return raw
+end
+
+function BookBasket:withNetwork(action)
+    local ok,mgr=pcall(require,"ui/network/manager")
+    if not ok then
+        self:message("KOReader network manager unavailable. Enable Wi-Fi manually and update KOReader if needed.")
+        return
+    end
+    local token={}
+    self.networkPending=token
+    local function ready()
+        if self.networkPending~=token then return end
+        self.networkPending=nil
+        if not self.homeDialog then return end
+        if type(mgr.isConnected)=="function" then
+            local checked,connected=pcall(mgr.isConnected,mgr)
+            if checked and not connected then self:message("Wi-Fi is not connected. Retry when online.");return end
+        end
+        local home=self.homeDialog
+        UIManager:nextTick(function()
+            if self.homeDialog==home and not self.activeJob then action() end
+        end)
+    end
+    -- NetworkMgr presents its own prompt, if required, and invokes the
+    -- callback after connecting. A cancelled prompt never starts a child job.
+    local method=mgr.runWhenConnected or mgr.runWhenOnline
+    if type(method)~="function" then
+        self.networkPending=nil
+        self:message("KOReader cannot request Wi-Fi on this version. Update KOReader.")
+        return
+    end
+    UIManager:scheduleIn(75,function()
+        if self.networkPending==token then self.networkPending=nil end
+    end)
+    local called,err=pcall(method,mgr,ready)
+    if not called and self.networkPending==token then
+        self.networkPending=nil
+        self:message("Could not request Wi-Fi. Enable it manually and retry.")
+        pcall(function() require("logger").warn("BookBasket Wi-Fi:",tostring(err)) end)
+    end
+end
+
 function BookBasket:runJob(command,payload,timeout,title,on_success,on_failure)
+    if self.activeJob then self:message("Another BookBasket operation is running.");return end
+    local function launch()
+        self:launchJob(command,payload,timeout,title,on_success,on_failure)
+    end
+    if networkCommands[command] then
+        self:withNetwork(launch)
+    else
+        launch()
+    end
+end
+
+function BookBasket:launchJob(command,payload,timeout,title,on_success,on_failure)
     if self.activeJob then self:message("Another BookBasket operation is running."); return end
     local waiting,job,lastText,cancelRequested
     local e
@@ -370,6 +520,7 @@ function BookBasket:runJob(command,payload,timeout,title,on_success,on_failure)
         if not data then
             if on_failure then on_failure(err or "Operation failed"); return end
             if cancelRequested and err=="operation cancelled" then self:message("Operation cancelled.")
+            elseif networkCommands[command] then self:connectionFailure(err)
             else self:message(err) end
             return
         end
@@ -400,8 +551,15 @@ end
 
 function BookBasket:connectionFailure(err)
     local dialog
-    dialog=self:dialog("Connection failed\n\n"..tostring(err or "Unknown error"),{
+    local raw=tostring(err or "Unknown error")
+    dialog=self:dialog("Connection failed\n\n"..connectionSummary(raw),{
         row("Connection setup",function() self:dismiss(dialog); self:showConnectionSetup() end),
+        row("Technical details",function()
+            local details
+            details=self:dialog(raw:sub(1,1000)..(#raw>1000 and "\n[Details truncated]" or ""),{
+                row("Back",function() self:dismiss(details) end),
+            })
+        end),
         row("Back",function() self:dismiss(dialog) end),
     },true)
 end
@@ -424,7 +582,7 @@ function BookBasket:search()
                 if lower:find("tls",1,true) or lower:find("certificate",1,true) or lower:find("irc endpoints",1,true) then
                     self:connectionFailure(err)
                 else
-                    self:message(err or "Search failed")
+                    self:connectionFailure(err or "Search failed")
                 end
             end)
         end
@@ -629,9 +787,10 @@ function BookBasket:chooseMoveDestination(on_selected)
         end)
     end
     buttons[#buttons+1]=row("Choose another folder",function()
-        self:input("Existing Kindle book folder",self:moveDestination(),function(path)
-            return save(path,true)
-        end)
+        self:browseFolder(self:moveDestination(),function(path) return save(path,true) end)
+    end)
+    buttons[#buttons+1]=row("Enter folder path",function()
+        self:input("Existing book folder",self:moveDestination(),function(path) return save(path,true) end)
     end)
     buttons[#buttons+1]=row("Back",function() self:dismiss(dialog) end)
     local current=self:moveDestination()
@@ -1129,7 +1288,7 @@ function BookBasket:downloadQueue(books)
     local warnings={}
     local function finish(err)
         local title="Download queue\n\n"..completed.." of "..#books.." saved ("..existing.." already present)."
-        if err then title=title.."\nStopped: "..tostring(err) end
+        if err then title=title.."\nStopped: "..connectionSummary(err) end
         if #warnings>0 then title=title.."\n"..table.concat(warnings,"\n") end
         local dialog
         dialog=self:dialog(title,{

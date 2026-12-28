@@ -257,40 +257,6 @@ func fileHash(ctx context.Context, path string) ([32]byte, error) {
 	return result, nil
 }
 
-func safeDownloadsDirectory(dir string) (string, error) {
-	dir = filepath.Clean(dir)
-	within := func(p string) bool {
-		return strings.HasPrefix(p, "/mnt/us/") &&
-			p != "/mnt/us/koreader" && !strings.HasPrefix(p, "/mnt/us/koreader/")
-	}
-	if !within(dir) {
-		return "", fmt.Errorf("choose a book folder below /mnt/us outside the KOReader installation")
-	}
-	// Walk the requested path without following directory symlinks.
-	rel, err := filepath.Rel("/mnt/us", dir)
-	if err != nil {
-		return "", err
-	}
-	current := "/mnt/us"
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if os.IsNotExist(err) {
-			if err = os.Mkdir(current, 0700); err != nil && !os.IsExist(err) {
-				return "", err
-			}
-			info, err = os.Lstat(current)
-		}
-		if err != nil {
-			return "", err
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("download path contains a non-directory or symlink")
-		}
-	}
-	return dir, nil
-}
-
 // Commit a complete, checked EPUB. O_EXCL prevents replacement of any existing
 // file; if the suggested filename already holds identical bytes, reuse it.
 func commitEPUB(ctx context.Context, src, dir string, book Book) (DownloadResult, error) {

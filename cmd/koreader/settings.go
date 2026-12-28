@@ -40,7 +40,7 @@ func defaultSettings() (Settings, error) {
 
 	return Settings{
 		Nickname:          "bb" + hex.EncodeToString(random[:]),
-		DownloadDirectory: "/mnt/us/documents/BookBasket",
+		DownloadDirectory: storageLayout().DefaultDownload,
 		EPUBOnly:          true,
 		VerifyTLS:         true,
 		SearchTimeout:     90,
@@ -159,5 +159,6 @@ func loadSettings() (Settings, error) {
 	if s.SearchBot == "" {
 		s.SearchBot = "search"
 	}
+	s.DownloadDirectory = deviceDownloadDirectory(storageLayout(), s.DownloadDirectory)
 	return s, validateSettings(s)
 }

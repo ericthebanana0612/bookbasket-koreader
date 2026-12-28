@@ -1,11 +1,19 @@
 local json = require("json")
 local UIManager = require("ui/uimanager")
 local Backend = {}
+-- Pass only a fixed device identifier, never a shell path derived from input.
+local device_env = ""
+local ok, Device = pcall(require, "device")
+if ok and type(Device.isKobo)=="function" and Device:isKobo() then
+    device_env = "BOOKBASKET_DEVICE=kobo "
+elseif ok and type(Device.isKindle)=="function" and Device:isKindle() then
+    device_env = "BOOKBASKET_DEVICE=kindle "
+end
 local source = debug.getinfo(1, "S").source
 local plugin_dir = source:match("^@(.*/)")
 local binary = plugin_dir .. "bin/bookbasket"
 local allowed = {
-    version=true, health=true, settings=true, capabilities=true,
+    version=true, health=true, settings=true, capabilities=true, ["storage-info"]=true,
     ["settings-update"]=true, search=true, basket=true,
     ["basket-add"]=true, ["basket-remove"]=true,
     ["irc-check"]=true, ["irc-key-probe"]=true, ["irc-key-approve"]=true, download=true, history=true,
@@ -19,7 +27,7 @@ local function quote(value)
 end
 local function commandLine(command, payload, prefix)
     if not allowed[command] then return nil, "Unsupported command" end
-    local cmd = quote(binary) .. " " .. quote(command)
+    local cmd = device_env .. quote(binary) .. " " .. quote(command)
     if prefix then cmd = "BOOKBASKET_JOB_PREFIX=" .. quote(prefix) .. " " .. cmd end
     if payload then
         local ok, encoded = pcall(json.encode, payload)
