@@ -36,11 +36,15 @@ type Catalog struct {
 }
 
 func decodeRequest(r io.Reader, dest any) error {
-	data, err := io.ReadAll(io.LimitReader(r, 65537))
+	return decodeRequestLimited(r, dest, 65536)
+}
+
+func decodeRequestLimited(r io.Reader, dest any, limit int64) error {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		return err
 	}
-	if len(data) > 65536 {
+	if int64(len(data)) > limit {
 		return fmt.Errorf("request too large")
 	}
 	d := json.NewDecoder(strings.NewReader(string(data)))

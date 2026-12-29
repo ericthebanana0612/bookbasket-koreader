@@ -27,3 +27,11 @@ Test material was a disposable synthetic EPUB, not a distributed book. The test 
 - First-use observed server key was not independently authenticated.
 - No beta.4 live book transfer test, physical Kobo test, stock KOReader test or Storefront upgrade test recorded yet.
 - Continuous idle Wi-Fi hold is not implemented; connectivity is requested before network operations.
+
+## v0.7.0-beta.5 — 29 December 2026
+
+- Go regression suite, Lua selection and prior UI regression mocks passed in Termux.
+- Test coverage includes single/multi/all removal, cross-page selection, cancellation, retries, complete 1000-entry basket, legacy/non-EPUB removal, empty basket, and preservation of download-batch limits and unrelated files.
+- Exact archive SHA-256: `ae852e645e2bcbb27434bbde68ba874e5b4c20e010c5c949e90c6e5f2b41fcc5`.
+- Maintainer reported successful Kindle beta.5 basket behaviour; a temporary provider connection problem was reported resolved. Hardware results are maintainer reports, not independently reproduced here.
+- No physical Kobo, stock KOReader or beta.5 Storefront upgrade result recorded yet.

@@ -15,7 +15,7 @@ local binary = plugin_dir .. "bin/bookbasket"
 local allowed = {
     version=true, health=true, settings=true, capabilities=true, ["storage-info"]=true,
     ["settings-update"]=true, search=true, basket=true,
-    ["basket-add"]=true, ["basket-remove"]=true,
+    ["basket-add"]=true, ["basket-remove"]=true, ["basket-remove-many"]=true,
     ["irc-check"]=true, ["irc-key-probe"]=true, ["irc-key-approve"]=true, download=true, history=true,
     providers=true, ["providers-update"]=true, ["providers-refresh"]=true,
     ["last-search"]=true, ["basket-add-many"]=true, ["rename-plan"]=true, ["rename-apply"]=true,

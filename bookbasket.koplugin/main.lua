@@ -11,7 +11,7 @@ local source = debug.getinfo(1, "S").source
 local Backend = dofile(source:match("^@(.*/)") .. "backend.lua")
 
 local BookBasket = WidgetContainer:extend{name="bookbasket", is_doc_only=false}
-local UI_VERSION = "0.7.0-beta.4"
+local UI_VERSION = "0.7.0-beta.5"
 local PAGE_SIZE = 6
 
 local function row(text, callback)
@@ -655,6 +655,44 @@ local function pageInfo(items,page)
     return page,pages
 end
 
+-- Basket operations only mutate basket.json, never downloaded files.
+local function basketIdentity(book)
+    if book.source=="irc" and type(book.key)=="string" and #book.key==64
+        and book.key:match("^[0-9a-f]+$") then
+        return "irc:"..book.key
+    end
+    if book.source=="gutenberg" and type(book.id)=="number" and book.id>0
+        and book.id==math.floor(book.id) then
+        return "gutenberg:"..string.format("%.0f",book.id)
+    end
+end
+
+function BookBasket:confirmBasketRemoval(books,on_removed)
+    if self.activeJob then self:message("Wait for the current operation."); return end
+    if #books==0 then self:message("Select at least one book."); return end
+    local ids={}
+    for _,book in ipairs(books) do
+        local id=basketIdentity(book)
+        if not id then self:message("Invalid basket entry. Nothing removed."); return end
+        ids[#ids+1]=id
+    end
+    self:present(ConfirmBox:new{
+        text="Remove "..#books.." book(s) from your basket?\n\nDownloaded files and reading history will not be deleted.",
+        ok_text="Remove from basket",
+        ok_callback=function()
+            UIManager:nextTick(function()
+                if self.activeJob then self:message("Wait for the current operation."); return end
+                local result,e=Backend.run("basket-remove-many",{identities=ids})
+                if not result then self:message(e); return end
+                on_removed(result.books)
+                if result.removed~=#books then
+                    self:message("Removed "..result.removed..". Some selected entries were already absent.")
+                end
+            end)
+        end,
+    })
+end
+
 function BookBasket:showBooks(books,page,is_basket,note)
     if #books==0 and is_basket then self:message("Your basket is empty."); return end
     local pages
@@ -682,10 +720,10 @@ function BookBasket:showBooks(books,page,is_basket,note)
                     end)
                 end
                 actions[#actions+1]=row("Remove from basket",function()
-                    local result,e=Backend.run("basket-remove",{id=book.id,key=book.key,source=book.source})
-                    if not result then self:message(e); return end
-                    self:dismiss(details); self:dismiss(dialog)
-                    self:showBooks(result,page,true)
+                    self:confirmBasketRemoval({book},function(remaining)
+                        self:dismiss(details); self:dismiss(dialog)
+                        self:showBooks(remaining,page,true)
+                    end)
                 end)
             end
             actions[#actions+1]=row("Back",function() self:dismiss(details) end)
@@ -701,7 +739,7 @@ function BookBasket:showBooks(books,page,is_basket,note)
     end} end
     if #nav>0 then buttons[#buttons+1]=nav end
     if #books>0 then
-        buttons[#buttons+1]=row("Multi-select",function() self:selectBooks(books,page,is_basket) end)
+        buttons[#buttons+1]=row("Multi-select",function() self:selectBooks(books,page,is_basket,nil,dialog) end)
     end
     if not is_basket then
         buttons[#buttons+1]=row("Filter providers",function()
@@ -1216,12 +1254,12 @@ end
 
 -- Multi-select is retained across pages, with explicit confirmation for a
 -- sequential basket transfer. We do not start concurrent IRC requests.
-function BookBasket:selectBooks(books,page,is_basket,chosen)
+function BookBasket:selectBooks(books,page,is_basket,chosen,parent)
     chosen=chosen or {}
     local pages
     page,pages=pageInfo(books,page)
     local dialog,buttons={},{}
-    local function eligible(b) return not is_basket or (b.source=="irc" and b.format=="epub") end
+    local function eligible(_) return true end
     local function selection()
         local list={}
         for i,b in ipairs(books) do if chosen[i] and eligible(b) then list[#list+1]=b end end
@@ -1229,14 +1267,14 @@ function BookBasket:selectBooks(books,page,is_basket,chosen)
     end
     local function redraw(next_page)
         self:dismiss(dialog)
-        self:selectBooks(books,next_page or page,is_basket,chosen)
+        self:selectBooks(books,next_page or page,is_basket,chosen,parent)
     end
     for i=(page-1)*PAGE_SIZE+1,math.min(page*PAGE_SIZE,#books) do
         local index=i
         local b=books[index]
         if eligible(b) then
             buttons[#buttons+1]=row((chosen[index] and "[x] " or "[ ] ")..b.title,function()
-                if not chosen[index] and #selection()>=30 then self:message("Select up to 30 books per batch."); return end
+                if not is_basket and not chosen[index] and #selection()>=30 then self:message("Select up to 30 books per batch."); return end
                 chosen[index]=not chosen[index]
                 redraw()
             end)
@@ -1246,20 +1284,47 @@ function BookBasket:selectBooks(books,page,is_basket,chosen)
     if page>1 then nav[#nav+1]={text="Previous",callback=function() redraw(page-1) end} end
     if page<pages then nav[#nav+1]={text="Next",callback=function() redraw(page+1) end} end
     if #nav>0 then buttons[#buttons+1]=nav end
-    buttons[#buttons+1]={
+    local selectors={
         {text="Select page",callback=function()
             local count=#selection()
             for i=(page-1)*PAGE_SIZE+1,math.min(page*PAGE_SIZE,#books) do
-                if eligible(books[i]) and not chosen[i] and count<30 then chosen[i]=true; count=count+1 end
+                if eligible(books[i]) and not chosen[i] and (is_basket or count<30) then
+                    chosen[i]=true; count=count+1
+                end
             end
             redraw()
         end},
-        {text="Clear",callback=function() chosen={}; redraw() end},
     }
+    if is_basket then
+        selectors[#selectors+1]={text="Select all",callback=function()
+            for i=1,#books do chosen[i]=true end
+            redraw()
+        end}
+        buttons[#buttons+1]=selectors
+        buttons[#buttons+1]={
+            {text="Clear selection",callback=function() chosen={}; redraw() end},
+            {text="Remove selected",callback=function()
+                self:confirmBasketRemoval(selection(),function(remaining)
+                    self:dismiss(dialog)
+                    self:dismiss(parent)
+                    self:showBooks(remaining,page,true)
+                end)
+            end},
+        }
+    else
+        selectors[#selectors+1]={text="Clear",callback=function() chosen={}; redraw() end}
+        buttons[#buttons+1]=selectors
+    end
     buttons[#buttons+1]=row(is_basket and "Download selected" or "Add selected to basket",function()
         local selected=selection()
         if #selected==0 then self:message("Select at least one book."); return end
         if is_basket then
+            if #selected>30 then self:message("Select up to 30 books for a download batch."); return end
+            for _,book in ipairs(selected) do
+                if book.source~="irc" or book.format~="epub" then
+                    self:message("Select only downloadable EPUBs for a download batch."); return
+                end
+            end
             self:present(ConfirmBox:new{
                 text="Download "..#selected.." EPUBs sequentially? Continue only if you are authorised to obtain every selected book. The queue stops on error or cancellation.",
                 ok_text="Authorised download",

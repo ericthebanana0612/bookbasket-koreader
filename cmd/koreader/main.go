@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	version         = "0.7.0-beta.4"
+	version         = "0.7.0-beta.5"
 	protocolVersion = 1
 )
 
@@ -158,6 +158,9 @@ func main() {
 	case "basket-add":
 		books, err := addBasket(os.Stdin)
 		respond(command, books, err)
+	case "basket-remove-many":
+		result, err := removeManyBasket(os.Stdin)
+		respond(command, result, err)
 	case "basket-remove":
 		books, err := removeBasket(os.Stdin)
 		respond(command, books, err)

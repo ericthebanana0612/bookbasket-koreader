@@ -1,27 +1,27 @@
-# BookBasket for KOReader v0.7.0-beta.4
+# BookBasket for KOReader v0.7.0-beta.5
 
-A public pre-release addressing community feedback about Wi-Fi, navigation and download directories.
+A small public pre-release focused on basket management.
 
-## Changes
-- Native KOReader connectivity prompts before network operations, with on-demand reconnection after idle Wi-Fi disconnection.
-- Improved Back navigation in secondary menus and deferred panel transitions.
-- Native folder chooser for download and move destinations, with path validation.
-- Device-specific Kindle and Kobo storage defaults; legacy Kobo settings migration without moving existing books.
-- Shorter connection errors with a separate technical details screen.
+## New
+- Remove one book, multiple books, or every book from My basket.
+- Multi-select supports Select page, Select all across pages, and Clear selection.
+- Confirm before removing selected entries, including single-book removal.
+- Selection and bulk removal support legacy/non-EPUB basket entries; download selection retains the existing 30-EPUB limit.
+- Removal affects only the basket, not downloaded EPUBs, reading data or download history.
 
-## Compatibility and testing
-- Kindle Paperwhite 10th generation (ARMv7, KOReader 2026.07.1 with ZenOS): beta.4 UI and backend, folder picker, synthetic library navigation and Wi-Fi/connection setup tested on hardware.
-- Go regressions, Lua mocks, package integrity, Kindle LuaJIT syntax, storage checks and simulated Kobo paths passed.
-- Kobo ARMv7: experimental. A community tester reported beta.3 search, basket and EPUB transfer working; beta.4 still needs physical Kobo validation.
-- Beta.4 stock KOReader, full transfer workflow and Storefront upgrade remain unverified.
-- Wi-Fi reconnects when requested; continuous idle Wi-Fi hold is not implemented. Global sleep and Wi-Fi preferences remain unchanged.
-- Strict TLS remains the default. Legacy server keys require explicit approval; first-use inspection does not independently authenticate the server.
+## Testing and compatibility
+- Go regression tests, Lua selection and existing UI regression mocks, and the Linux ARMv7 build passed.
+- The maintainer reported the basket update working on Kindle Paperwhite 10th generation with KOReader/ZenOS.
+- A transient provider connection issue was reported resolved; no network, TLS or download workflow changes are included in this update.
+- Kobo remains experimental. Physical Kobo, stock KOReader and Storefront beta.5 upgrade testing remain pending.
+- Wi-Fi reconnection is on demand; continuous Wi-Fi hold is not implemented.
 
 ## Installation
-Use the attached compiled `bookbasket.koplugin.zip` only. Storefront users can enable pre-release updates in Versions. Back up plugin, settings and reading data before installing. Restart KOReader and verify UI and backend versions.
 
-SHA-256: `03ad8039ef407e45976bd935925f48b11c6739c748b4741143f49a8537a60839`
+Use the attached compiled `bookbasket.koplugin.zip`. In Storefront, enable pre-release updates and select `v0.7.0-beta.5`. Back up your plugin and settings, restart KOReader and check the UI/backend versions.
 
-The ZIP is the byte-for-byte Kindle-tested candidate, so its bundled README still uses test-candidate wording. The repository README and these release notes reflect the current pre-release status.
+SHA-256: `ae852e645e2bcbb27434bbde68ba874e5b4c20e010c5c949e90c6e5f2b41fcc5`
+
+The exact tested ZIP remains unchanged, so the embedded README retains test-candidate wording. The repository README and these release notes reflect the public pre-release status.
 
 BookBasket does not host books or verify copyright status. Only access or download content you have permission to use.

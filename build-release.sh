@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 root="$PWD"
-version=0.7.0-beta.4
+version=0.7.0-beta.5
 mkdir -p "$root/dist"
 work="$(mktemp -d "$root/dist/.stage.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
