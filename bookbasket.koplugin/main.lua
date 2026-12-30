@@ -11,7 +11,7 @@ local source = debug.getinfo(1, "S").source
 local Backend = dofile(source:match("^@(.*/)") .. "backend.lua")
 
 local BookBasket = WidgetContainer:extend{name="bookbasket", is_doc_only=false}
-local UI_VERSION = "0.7.0-beta.5"
+local UI_VERSION = "0.9.0-beta.1"
 local PAGE_SIZE = 6
 
 local function row(text, callback)
@@ -112,12 +112,13 @@ function BookBasket:brandedHome(rows)
     -- Public ButtonDialog API; the rest of the plugin keeps its existing dialogs.
     local buttons = {
         rows[1],
-        {rows[2][1], rows[3][1]},
-        {rows[4][1], rows[5][1]},
-        {rows[6][1], rows[7][1]},
-        rows[8],
+        rows[2],
+        {rows[3][1], rows[4][1]},
+        {rows[5][1], rows[6][1]},
+        {rows[7][1], rows[8][1]},
         rows[9],
         rows[10],
+        rows[11],
     }
     local ok, dialog = pcall(function()
         local Screen = require("device").screen
@@ -172,6 +173,7 @@ function BookBasket:showHome()
     if self.homeDialog and UIManager:isWidgetShown(self.homeDialog) then return end
     local dialog
     dialog=self:brandedHome({
+        row("Discover books",function() self:showDiscover() end),
         row("Search books (IRC)",function() self:search() end),
         row("Last search results",function() self:showLastSearch() end),
         row("Manage providers",function() self:showProviders(1) end),
@@ -182,7 +184,7 @@ function BookBasket:showHome()
         row("Settings",function() self:showSettings() end),
         row("Connection & diagnostics",function() self:showTools() end),
         row("Exit BookBasket",function()
-            if self.activeJob then self:message("Cancel the current operation first."); return end
+            if self.activeJob or self.queueState then self:message("Cancel the current operation first."); return end
             self:closeAll()
         end),
     })
@@ -190,10 +192,12 @@ function BookBasket:showHome()
 end
 
 function BookBasket:onSuspend()
+    if self.queueState and self.queueState.suspend then self.queueState.suspend() end
     self.networkPending=nil
 end
 
 function BookBasket:onCloseWidget()
+    self.queueState=nil
     self.networkPending=nil
     if self.activeJob then self.activeJob:cancel() end
     self:closeAll()
@@ -412,13 +416,18 @@ function BookBasket:showSettings()
         end),
         row("Search timeout: "..s.search_timeout_seconds.."s",function() edit("Search timeout","search_timeout_seconds",true) end),
         row("Download timeout: "..s.download_timeout_seconds.."s",function() edit("Download timeout","download_timeout_seconds",true) end),
+        row("Remove newly saved books from basket: "..(s.queue_auto_remove and "On" or "Off"),function()
+            local updated,err=Backend.run("settings-update",{queue_auto_remove=not s.queue_auto_remove})
+            if not updated then self:message(err);return end
+            refresh()
+        end),
         row("Back",function() self:dismiss(dialog) end),
     })
 end
 
 local networkCommands={
     search=true, download=true, ["irc-check"]=true, ["irc-key-probe"]=true,
-    ["irc-key-approve"]=true, ["providers-refresh"]=true,
+    ["irc-key-approve"]=true, ["providers-refresh"]=true, ["discover-list"]=true, ["discover-cover"]=true, ["discover-reviews"]=true,
 }
 
 local function connectionSummary(err)
@@ -435,24 +444,26 @@ local function connectionSummary(err)
     return raw
 end
 
-function BookBasket:withNetwork(action)
+function BookBasket:withNetwork(action,on_failure)
+    local function fail(msg) if on_failure then on_failure(msg) else self:message(msg) end end
     local ok,mgr=pcall(require,"ui/network/manager")
     if not ok then
-        self:message("KOReader network manager unavailable. Enable Wi-Fi manually and update KOReader if needed.")
+        fail("KOReader network manager unavailable. Enable Wi-Fi manually and update KOReader if needed.")
         return
     end
     local token={}
     self.networkPending=token
     local function ready()
         if self.networkPending~=token then return end
-        self.networkPending=nil
-        if not self.homeDialog then return end
+        if not self.homeDialog then self.networkPending=nil;return end
         if type(mgr.isConnected)=="function" then
             local checked,connected=pcall(mgr.isConnected,mgr)
-            if checked and not connected then self:message("Wi-Fi is not connected. Retry when online.");return end
+            if checked and not connected then self.networkPending=nil;fail("Wi-Fi is not connected. Retry when online.");return end
         end
         local home=self.homeDialog
         UIManager:nextTick(function()
+            if self.networkPending~=token then return end
+            self.networkPending=nil
             if self.homeDialog==home and not self.activeJob then action() end
         end)
     end
@@ -461,22 +472,22 @@ function BookBasket:withNetwork(action)
     local method=mgr.runWhenConnected or mgr.runWhenOnline
     if type(method)~="function" then
         self.networkPending=nil
-        self:message("KOReader cannot request Wi-Fi on this version. Update KOReader.")
+        fail("KOReader cannot request Wi-Fi on this version. Update KOReader.")
         return
     end
     UIManager:scheduleIn(75,function()
-        if self.networkPending==token then self.networkPending=nil end
+        if self.networkPending==token then self.networkPending=nil; if on_failure then fail("Wi-Fi request cancelled or timed out.") end end
     end)
     local called,err=pcall(method,mgr,ready)
     if not called and self.networkPending==token then
         self.networkPending=nil
-        self:message("Could not request Wi-Fi. Enable it manually and retry.")
+        fail("Could not request Wi-Fi. Enable it manually and retry.")
         pcall(function() require("logger").warn("BookBasket Wi-Fi:",tostring(err)) end)
     end
 end
 
 function BookBasket:runJob(command,payload,timeout,title,on_success,on_failure)
-    if self.activeJob then self:message("Another BookBasket operation is running.");return end
+    if self.activeJob or self.queueState or self.queueBlocked then self:message("Another BookBasket operation is running.");return end
     local function launch()
         self:launchJob(command,payload,timeout,title,on_success,on_failure)
     end
@@ -564,9 +575,9 @@ function BookBasket:connectionFailure(err)
     },true)
 end
 
-function BookBasket:search()
+function BookBasket:search(prefill)
     if self.activeJob then self:message("A BookBasket operation is already running."); return end
-    self:input("Search IRCHighway",self.lastQuery or "",function(query)
+    self:input("Search IRCHighway",prefill or self.lastQuery or "",function(query)
         if not query:match("%S") then return nil,"Enter a title or author" end
         return function()
             local s,e=Backend.run("settings")
@@ -624,28 +635,191 @@ function BookBasket:openBook(path)
     end)
 end
 
-function BookBasket:downloadBook(book)
+-- BookBasket Discover: read-only Hardcover discovery. Search is always a
+-- user-confirmed, editable prefill; no download is started by discovery.
+local discoverCharts={
+    {id="week",label="Trending this week"},
+    {id="month",label="Trending this month"},
+    {id="three_month",label="Trending over 3 months"},
+    {id="one_year",label="Trending this year"},
+    {id="all",label="All-time popular"},
+}
+local function discoverShort(s,limit)
+    s=tostring(s or ""):gsub("[\r\n\t]+"," ")
+    local out,n={},0
+    for char in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        n=n+1
+        if n>limit then return table.concat(out).."…" end
+        out[#out+1]=char
+    end
+    return table.concat(out)
+end
+local function discoverRating(rating,count)
+    local n=tonumber(rating)
+    if not n or n<0 or n>5 or not count or count==0 then return "Not rated" end
+    return string.format("%.2f / 5",n).." ("..tostring(count).." ratings)"
+end
+function BookBasket:discoverError(err)
+    if err=="operation cancelled" then self:message("Operation cancelled.");return end
+    local text=tostring(err or "Unknown error")
+    if text:find("HTTP 401",1,true) or text:find("HTTP 403",1,true) then
+        self:message("Hardcover access refused. Check key expiry and read-only permissions.\n\nOpen Discover and replace the API key.")
+    elseif text:find("HTTP 429",1,true) then
+        self:message("Hardcover rate limit reached. Try again later.")
+    else
+        self:message("Discover: "..connectionSummary(err))
+    end
+end
+function BookBasket:discoverKey(on_done)
+    local dlg
+    dlg=InputDialog:new{
+        title="Hardcover read-only API key",
+        description="Create a scoped key at hardcover.app/account/api. The test key is kept in private temporary storage, not USB settings. Disconnect to erase it.",
+        text_type="password",input="",
+        buttons={{
+            {text="Cancel",id="close",callback=function() self:dismiss(dlg) end},
+            {text="Connect",is_enter_default=true,callback=function()
+                local key=dlg:getInputText()
+                local result,e=Backend.runSecret("discover-token-set",key)
+                key=nil
+                if not result then self:message(e or "Could not store key.");return end
+                self:dismiss(dlg)
+                self.discoverPages={}
+                UIManager:nextTick(on_done)
+            end},
+        }},
+    }
+    self:present(dlg);dlg:onShowKeyboard()
+end
+function BookBasket:showDiscover()
+    local d,e=Backend.run("discover-status")
+    if not d then self:message(e);return end
+    local dialog,buttons=nil,{}
+    local function reopen()
+        self:dismiss(dialog);self:showDiscover()
+    end
+    if d.connected then
+        for _,entry in ipairs(discoverCharts) do
+            local chart=entry
+            buttons[#buttons+1]=row(chart.label,function() self:showDiscoverPage(chart,0,false) end)
+        end
+        buttons[#buttons+1]=row("Replace API key",function() self:discoverKey(reopen) end)
+        buttons[#buttons+1]=row("Disconnect Hardcover",function()
+            self:present(ConfirmBox:new{
+                text="Remove the temporary Hardcover key and cached covers? Your Hardcover account and BookBasket library will not be changed.",
+                ok_text="Disconnect",
+                ok_callback=function()
+                    UIManager:nextTick(function()
+                        local result,err=Backend.run("discover-disconnect")
+                        if not result then self:message(err);return end
+                        self.discoverPages={};reopen()
+                    end)
+                end,
+            })
+        end)
+    else
+        buttons[#buttons+1]=row("Connect Hardcover",function() self:discoverKey(reopen) end)
+    end
+    buttons[#buttons+1]=row("Back",function() self:dismiss(dialog) end)
+    dialog=self:dialog("BookBasket Discover\n"..(d.connected and "Source: Hardcover" or "Connect a read-only Hardcover API key to browse charts."),buttons)
+end
+function BookBasket:showDiscoverPage(chart,offset,refresh)
+    local key=chart.id..":"..tostring(offset)
+    self.discoverPages=self.discoverPages or {}
+    local function render(data)
+        local dialog,buttons=nil,{}
+        local list=data.books or {}
+        for _,entry in ipairs(list) do
+            local book=entry
+            local label="#"..tostring(book.rank).." "..discoverShort(book.title,55)
+            buttons[#buttons+1]=row(label,function() self:showDiscoverBook(book) end)
+        end
+        local nav={}
+        if offset>0 then nav[#nav+1]={text="Previous",callback=function() self:dismiss(dialog);self:showDiscoverPage(chart,offset-5,false) end} end
+        if data.has_next then nav[#nav+1]={text="Next",callback=function() self:dismiss(dialog);self:showDiscoverPage(chart,offset+5,false) end} end
+        if #nav>0 then buttons[#buttons+1]=nav end
+        buttons[#buttons+1]=row("Refresh chart",function() self:dismiss(dialog);self:showDiscoverPage(chart,offset,true) end)
+        buttons[#buttons+1]=row("Back",function() self:dismiss(dialog) end)
+        local note=#list==0 and "\nNo books returned." or ("\nRanks "..tostring(offset+1).."–"..tostring(offset+(data.requested or #list)))
+        dialog=self:dialog(chart.label..note.."\nSource: Hardcover",buttons)
+    end
+    if not refresh and self.discoverPages[key] then render(self.discoverPages[key]);return end
+    self:runJob("discover-list",{duration=chart.id,offset=offset},65,"Discover books",function(data,cancelled)
+        if cancelled then return end
+        self.discoverPages[key]=data
+        render(data)
+    end,function(err) self:discoverError(err) end)
+end
+function BookBasket:discoverText(title,text)
+    local ok,viewer=pcall(function()return require("ui/widget/textviewer"):new{title=title,text=text} end)
+    if ok then self:present(viewer) else self:message(text) end
+end
+function BookBasket:showDiscoverCover(book)
+    local function render(d)
+        if not d.path or lfs.attributes(d.path,"mode")~="file" then
+            self:message("Cover unavailable. You can retry from this book's page.");return
+        end
+        local ok,viewer=pcall(function()
+            return require("ui/widget/imageviewer"):new{file=d.path,title=book.title,with_title_bar=true}
+        end)
+        if ok then self:present(viewer) else self:message("Cover display unavailable on this KOReader version.") end
+    end
+    local d=Backend.run("discover-cover-cached",{id=book.id})
+    if d and d.path then render(d);return end
+    self:runJob("discover-cover",{id=book.id},65,"Loading book cover",function(result,cancelled)
+        if not cancelled then render(result) end
+    end,function(err) self:discoverError(err) end)
+end
+function BookBasket:showDiscoverReviews(book)
+    self:runJob("discover-reviews",{id=book.id},65,"Community reviews",function(d,cancelled)
+        if cancelled then return end
+        local reviews=d.reviews or {}
+        local dialog,buttons=nil,{}
+        for i,entry in ipairs(reviews) do
+            local review=entry
+            local name=review.username and review.username~="" and review.username or ("Review "..tostring(i))
+            local label=discoverShort(name,30)
+            if tonumber(review.rating) then label=label.." · "..string.format("%.1f / 5",review.rating) end
+            buttons[#buttons+1]=row(label,function()
+                self:discoverText(name.." — Hardcover",review.text or "")
+            end)
+        end
+        buttons[#buttons+1]=row("Back",function() self:dismiss(dialog) end)
+        local note=#reviews>0 and ("\n"..#reviews.." public, non-spoiler reviews") or "\nNo public, non-spoiler reviews returned."
+        dialog=self:dialog(discoverShort(book.title,75).."\nCommunity reviews"..note,buttons)
+    end,function(err) self:discoverError(err) end)
+end
+function BookBasket:showDiscoverBook(book)
+    local title=discoverShort(book.title,85).."\n"..(book.author~="" and discoverShort(book.author,60) or "Author not confirmed")
+    if book.year and book.year>0 then title=title.." · "..tostring(book.year) end
+    title=title.."\n"..discoverRating(book.rating,book.ratings_count)
+    title=title.."\n"..tostring(book.reviews_count or 0).." reviews · Hardcover"
+    if book.description and book.description~="" then title=title.."\n\n"..discoverShort(book.description,125) end
+    local buttons,dialog={},nil
+    if book.has_cover then
+        buttons[#buttons+1]=row("View cover",function() self:showDiscoverCover(book) end)
+    else
+        title=title.."\nCover unavailable"
+    end
+    if book.description and book.description~="" then
+        buttons[#buttons+1]=row("Read synopsis",function() self:discoverText(book.title.." — synopsis",book.description) end)
+    end
+    buttons[#buttons+1]=row("Community reviews",function() self:showDiscoverReviews(book) end)
+    buttons[#buttons+1]=row("Copy title to search",function() self:search(book.title) end)
+    if book.author and book.author~="" then
+        buttons[#buttons+1]=row("Copy author to search",function() self:search(book.author) end)
+        buttons[#buttons+1]=row("Copy title & author to search",function() self:search(book.title.." "..book.author) end)
+    end
+    buttons[#buttons+1]=row("Back",function() self:dismiss(dialog) end)
+    dialog=self:dialog(title,buttons)
+end
+
+
+function BookBasket:downloadBook(book,parent,page)
     self:present(ConfirmBox:new{
         text="Download this EPUB only if you are authorised to obtain it.\n\n"..bookText(book),
         ok_text="Authorised download",
-        ok_callback=function()
-            UIManager:nextTick(function()
-                local s,e=Backend.run("settings")
-                if not s then self:message(e); return end
-                self:runJob("download",{key=book.key,authorized=true},s.download_timeout_seconds,"Downloading EPUB",function(result)
-                    local dialog
-                    local title=(result.existing and "Already saved" or "EPUB saved").."\n\n"..book.title
-                    if result.warning then title=title.."\n\n"..result.warning end
-                    local buttons={}
-                    if isEPUB(result.path) then
-                        buttons[#buttons+1]=row("Open book",function() self:openBook(result.path) end)
-                    end
-                    buttons[#buttons+1]=row("Downloaded books",function() self:dismiss(dialog); self:showDownloads(1) end)
-                    buttons[#buttons+1]=row("Back to basket",function() self:dismiss(dialog) end)
-                    dialog=self:dialog(title,buttons)
-                end)
-            end)
-        end,
+        ok_callback=function() UIManager:nextTick(function() self:downloadQueue({book},parent,page) end) end,
     })
 end
 
@@ -716,7 +890,7 @@ function BookBasket:showBooks(books,page,is_basket,note)
                 if book.source=="irc" and book.format=="epub" then
                     actions[#actions+1]=row("Download EPUB",function()
                         self:dismiss(details)
-                        self:downloadBook(book)
+                        self:downloadBook(book,dialog,page)
                     end)
                 end
                 actions[#actions+1]=row("Remove from basket",function()
@@ -752,6 +926,7 @@ function BookBasket:showBooks(books,page,is_basket,note)
     local title=(is_basket and "My basket" or "Search results").." ("..#books..", "..page.."/"..pages..")"
     if note then title=title.."\n"..note end
     dialog=self:dialog(title,buttons)
+    return dialog
 end
 
 function BookBasket:showBasket()
@@ -1326,12 +1501,12 @@ function BookBasket:selectBooks(books,page,is_basket,chosen,parent)
                 end
             end
             self:present(ConfirmBox:new{
-                text="Download "..#selected.." EPUBs sequentially? Continue only if you are authorised to obtain every selected book. The queue stops on error or cancellation.",
+                text="Download "..#selected.." EPUBs sequentially? Continue only if you are authorised to obtain every selected book. The queue retries temporary failures once, continues past ordinary failures, and stops on cancellation or security errors.",
                 ok_text="Authorised download",
                 ok_callback=function()
                     UIManager:nextTick(function()
                         self:dismiss(dialog)
-                        self:downloadQueue(selected)
+                        self:downloadQueue(selected,parent,page)
                     end)
                 end,
             })
@@ -1346,36 +1521,173 @@ function BookBasket:selectBooks(books,page,is_basket,chosen,parent)
     dialog=self:dialog("Select books ("..#selection().." selected, "..page.."/"..pages..")",buttons,true)
 end
 
-function BookBasket:downloadQueue(books)
-    local s,e=Backend.run("settings")
-    if not s then self:message(e); return end
-    local completed,existing=0,0
-    local warnings={}
-    local function finish(err)
-        local title="Download queue\n\n"..completed.." of "..#books.." saved ("..existing.." already present)."
-        if err then title=title.."\nStopped: "..connectionSummary(err) end
-        if #warnings>0 then title=title.."\n"..table.concat(warnings,"\n") end
-        local dialog
-        dialog=self:dialog(title,{
-            row("Downloaded books",function() self:dismiss(dialog); self:showDownloads(1) end),
-            row("Back",function() self:dismiss(dialog) end),
-        },true)
-    end
-    local function next_book()
-        if completed==#books then finish(); return end
-        local book=books[completed+1]
-        self:runJob("download",{key=book.key,authorized=true},s.download_timeout_seconds,
-            "Downloading "..(completed+1).." of "..#books,function(result,cancel_requested)
-                completed=completed+1
-                if result.existing then existing=existing+1 end
-                if result.warning then warnings[#warnings+1]=result.warning end
-                if cancel_requested then finish("Cancelled"); return end
-                UIManager:nextTick(next_book)
-            end,finish)
-    end
-    next_book()
+-- One transfer at a time. Never advance while cancellation is unconfirmed.
+local function queueBar(percent)
+    local n=math.floor(math.max(0,math.min(100,percent))/10)
+    return "["..string.rep("#",n)..string.rep("-",10-n).."] "..math.floor(percent).."%"
 end
-
+local function queueClass(err)
+    local s=tostring(err or ""):lower()
+    if s:find("did not finish before the deadline",1,true) then return "uncertain" end
+    for _,word in ipairs({"certificate","x509","public key","tls","unauthor","verification","pin mismatch"}) do
+        if s:find(word,1,true) then return "security" end
+    end
+    for _,word in ipairs({"timed out","timeout","deadline exceeded","connection reset","unexpected eof","network is unreachable","no route to host","temporary","broken pipe","connection refused"}) do
+        if s:find(word,1,true) then return "retry" end
+    end
+    return "failed"
+end
+function BookBasket:downloadQueue(books,parent,page)
+    if self.activeJob or self.queueState or self.queueBlocked then self:message("Another transfer is active, or a previous transfer did not stop. Restart KOReader before retrying.");return end
+    if #books==0 or #books>30 then self:message("Select 1–30 EPUBs per queue.");return end
+    local s,e=Backend.run("settings")
+    if not s then self:message(e);return end
+    local q={index=1,saved=0,existing=0,failed={},skipped=0,warnings={},attempt=0,phase="Preparing",books=books}
+    self.queueState=q
+    local finish,advance,start,render
+    local function live() return self.queueState==q end
+    local function settled() return q.saved+#q.failed+q.skipped end
+    function finish(reason)
+        if not live() then return end
+        self.queueState=nil;self.networkPending=nil
+        self:dismiss(q.panel)
+        if parent then
+            local remaining,err=Backend.run("basket")
+            if remaining then self:dismiss(parent);if #remaining>0 then parent=self:showBooks(remaining,page,true) else parent=nil end
+            else q.warnings[#q.warnings+1]=err or "Could not refresh basket." end
+        end
+        local title="Download queue\n\nSaved: "..q.saved.." of "..#books.." ("..q.existing.." already present)"..
+            "\nFailed: "..#q.failed.." | Skipped: "..q.skipped.." | Not processed: "..(#books-settled())
+        if reason then title=title.."\n"..reason end
+        if #q.warnings>0 then title=title.."\nWarnings: "..#q.warnings end
+        local dialog,buttons=nil,{}
+        if #books==1 and q.lastPath and isEPUB(q.lastPath) then
+            buttons[#buttons+1]=row("Open book",function() self:openBook(q.lastPath) end)
+        end
+        if #q.failed>0 or #q.warnings>0 then
+            buttons[#buttons+1]=row("Queue details",function()
+                local lines={}
+                for _,f in ipairs(q.failed) do lines[#lines+1]=f.book.title..": "..connectionSummary(f.err) end
+                for _,w in ipairs(q.warnings) do lines[#lines+1]=w end
+                local content=table.concat(lines,"\n\n")
+                local ok,v=pcall(function() return require("ui/widget/textviewer"):new{title="Queue details",text=content} end)
+                if ok then self:present(v) else self:message(content) end
+            end)
+        end
+        if #q.failed>0 and not self.queueBlocked and not q.security then
+            buttons[#buttons+1]=row("Retry failed",function()
+                local again={}
+                for _,f in ipairs(q.failed) do again[#again+1]=f.book end
+                self:present(ConfirmBox:new{ text="Retry "..#again.." failed EPUB(s) only if you are authorised to obtain them.",ok_text="Retry",
+                    ok_callback=function() UIManager:nextTick(function()
+                        self:dismiss(dialog);self:downloadQueue(again,parent,page)
+                    end) end})
+            end)
+        end
+        buttons[#buttons+1]=row("Downloaded books",function() self:dismiss(dialog);self:showDownloads(1) end)
+        buttons[#buttons+1]=row("Back",function() self:dismiss(dialog) end)
+        dialog=self:dialog(title,buttons,true)
+    end
+    function advance()
+        if not live() then return end
+        q.index=q.index+1;q.attempt=0;q.intent=nil;q.phase="Preparing";q.percent=0
+        if q.index>#books then finish();return end
+        UIManager:nextTick(start)
+    end
+    local function complete(job,result,err)
+        if self.activeJob==job then self.activeJob=nil end
+        if not live() or q.job~=job then return end
+        q.job=nil
+        if result then
+            q.saved=q.saved+1;q.lastPath=result.path
+            if result.existing then q.existing=q.existing+1 end
+            if result.warning then q.warnings[#q.warnings+1]=result.warning end
+            if s.queue_auto_remove and not result.existing and isEPUB(result.path) then
+                local id=basketIdentity(books[q.index])
+                if id then
+                    local removed,e=Backend.run("basket-remove-many",{identities={id}})
+                    if not removed then q.warnings[#q.warnings+1]="Saved but basket entry could not be removed: "..tostring(e) end
+                end
+            end
+            if q.intent=="cancel" then finish("Cancelled after saving current book.");return end
+            advance();return
+        end
+        local class=queueClass(err)
+        if class=="uncertain" then
+            self.queueBlocked=true
+            q.failed[#q.failed+1]={book=books[q.index],err=err}
+            finish("Backend stop not confirmed. Restart KOReader and check the transfer before retrying.");return
+        end
+        if q.intent=="cancel" then finish("Cancelled. Unprocessed books remain in your basket.");return end
+        if q.intent=="skip" then q.skipped=q.skipped+1;advance();return end
+        if class=="retry" and q.attempt<2 then
+            q.phase="Temporary error — retrying in 5 seconds"
+            local token={};q.retry=token;render(true)
+            UIManager:scheduleIn(5,function() if live() and q.retry==token then q.retry=nil;start() end end)
+            return
+        end
+        q.failed[#q.failed+1]={book=books[q.index],err=err or "Transfer failed"}
+        if class=="security" then q.security=true;finish("Stopped for connection security. Check Connection setup.");return end
+        advance()
+    end
+    local function cancelOrSkip(intent)
+        if not live() or q.intent then return end
+        q.intent=intent
+        if q.job then
+            local ok,e=q.job:cancel()
+            if not ok then q.intent=nil;self:message(e);return end
+            q.phase="Stopping current transfer — please wait";render(true)
+        else
+            self.networkPending=nil;q.retry=nil
+            if intent=="cancel" then finish("Cancelled.") else q.skipped=q.skipped+1;advance();render(true) end
+        end
+    end
+    function render(force)
+        if not live() then return end
+        local p=q.job and q.job:progress() or {}
+        local phase=q.intent and q.phase or (p.phase or q.phase)
+        local percent=q.percent or 0;local individual=percent>0 and queueBar(percent) or "Waiting for size"
+        if p.total and p.total>0 then
+            percent=math.min(100,math.max(0,math.floor(10*(p.bytes or 0)/p.total)*10));q.percent=percent;individual=queueBar(percent)
+        end
+        local overall=100*(settled()+percent/100)/#books
+        local title="Download "..q.index.." of "..#books.."\n"..books[q.index].title.."\n"..phase..
+            "\nBook: "..individual.."\nQueue processed: "..queueBar(overall)..
+            "\nSaved "..q.saved.." | Failed "..#q.failed.." | Skipped "..q.skipped
+        if not force and title==q.lastText then return end
+        q.lastText=title;self:dismiss(q.panel)
+        local buttons={row("Refresh progress",function() render(true) end)}
+        if not q.intent then
+            buttons[#buttons+1]={{text="Skip current",callback=function() cancelOrSkip("skip") end},{text="Cancel queue",callback=function() cancelOrSkip("cancel") end}}
+        end
+        q.panel=self:dialog(title,buttons,true)
+    end
+    function start()
+        if not live() then return end
+        q.phase="Checking Wi-Fi";q.percent=0;render(true)
+        local index=q.index
+        self:withNetwork(function()
+            if not live() or q.index~=index or q.job then return end
+            q.attempt=q.attempt+1;q.phase="Starting transfer"
+            local job,err
+            job,err=Backend.start("download",{key=books[index].key,authorized=true},s.download_timeout_seconds,function(result,e)
+                complete(job,result,e)
+            end)
+            if not job then q.failed[#q.failed+1]={book=books[index],err=err or "Cannot launch backend"};finish("Could not start transfer.");return end
+            q.job=job;self.activeJob=job;render(true)
+        end,function(err)
+            if live() and q.index==index then finish(err or "Wi-Fi connection not available; remaining books retained.") end
+        end)
+    end
+    local function tick()
+        if not live() then return end
+        render(false);UIManager:scheduleIn(1,tick)
+    end
+    q.suspend=function()
+        if q.job then cancelOrSkip("cancel") else finish("Paused by device suspend. Remaining books retained.") end
+    end
+    start();UIManager:scheduleIn(1,tick)
+end
 -- Check KOReader's own sidecar lookup (including central/hash locations).
 -- Never silently rename reading metadata or try to move it ourselves.
 local function metadataReason(item,ui)

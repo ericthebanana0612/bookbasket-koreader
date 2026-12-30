@@ -35,3 +35,12 @@ Test material was a disposable synthetic EPUB, not a distributed book. The test 
 - Exact archive SHA-256: `ae852e645e2bcbb27434bbde68ba874e5b4c20e010c5c949e90c6e5f2b41fcc5`.
 - Maintainer reported successful Kindle beta.5 basket behaviour; a temporary provider connection problem was reported resolved. Hardware results are maintainer reports, not independently reproduced here.
 - No physical Kobo, stock KOReader or beta.5 Storefront upgrade result recorded yet.
+
+## v0.9.0-beta.1 — 30 December 2026
+
+- Go tests and Lua regression suites passed in Termux, including ranking, contributor roles, bounded images, public non-spoiler review filtering, key store/remove, chart navigation, cover and synopsis viewers, search prefill and queue regression tests.
+- Earlier disposable ARMv7 Kindle probe confirmed live HTTPS, ranked chart, cover resize (1500x2265 to 477x720 pixels) and public reviews.
+- Maintainer reported the integrated Discover interface working on Kindle Paperwhite 10th generation and connection remaining after a KOReader restart. These are maintainer reports, not independently reproduced hardware results.
+- Queue cancellation, retry and failure progression tested via mocks and prior synthetic fixtures; no successful physical live queue transfer validation in this candidate.
+- Exact ZIP SHA-256: `af8b880410180af64b8b4858adeebfbb742669f8bbc62fb6ee6d46b89d694f6e`.
+- Full reboot, stock KOReader, physical Kobo and Storefront update validation remain pending.

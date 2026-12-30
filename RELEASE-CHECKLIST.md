@@ -1,10 +1,13 @@
-# Release checklist — v0.7.0-beta.5
+# Release checklist — v0.9.0-beta.1
 
-- [x] Go regression tests and Lua selection/prior UI mocks passed
-- [x] ARMv7 build, compiled notices and ZIP checksum verified
-- [x] Maintainer reports basket update working on Kindle
-- [ ] Physical Kobo and stock KOReader validation
-- [ ] Storefront beta.5 upgrade validation
+- [x] Go tests, Discover Lua mocks and prior feature regressions passed
+- [x] Linux ARMv7 package and checksum verified
+- [x] Physical Kindle standalone Hardcover HTTPS, cover and public review probe passed
+- [x] Maintainer reports integrated Discover works, including KOReader restart
+- [ ] Full device reboot key persistence
+- [ ] Successful physical end-to-end queue transfer validation
+- [ ] Other Kindle models, stock KOReader and physical Kobo
+- [ ] Storefront upgrade validation
 - [ ] Stable release review
 
-Public pre-release only. Prior release files and test history are retained.
+Public pre-release only; prior releases retained.

@@ -12,6 +12,7 @@ import (
 )
 
 type Settings struct {
+	QueueAutoRemove   bool   `json:"queue_auto_remove"`
 	Nickname          string `json:"nickname"`
 	DownloadDirectory string `json:"download_directory"`
 	EPUBOnly          bool   `json:"epub_only"`

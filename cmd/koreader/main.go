@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	version         = "0.7.0-beta.5"
+	version         = "0.9.0-beta.1"
 	protocolVersion = 1
 )
 
@@ -86,6 +86,9 @@ func main() {
 
 	switch command {
 
+	case "discover-status", "discover-token-set", "discover-disconnect", "discover-list", "discover-cover-cached", "discover-cover", "discover-reviews":
+		data, err := discoverCommand(command, os.Stdin)
+		respond(command, data, err)
 	case "version":
 		respond(command, map[string]any{
 			"name":         "BookBasket KOReader",
